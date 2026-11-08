@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- WolfMail app icon: an envelope with wolf ears, in the IntelligentWolf red and line style. -->
+  <circle cx="256" cy="256" r="256" fill="#D41616"/>
+  <path d="M104 404 V214 L132 88 L218 214 H294 L380 88 L408 214 V404 Z M104 214 L256 330 L408 214" fill="none" stroke="#fff" stroke-width="28" stroke-linejoin="miter" stroke-miterlimit="8" stroke-linecap="round"/>
+  <path d="M144 192 L150 140 L184 190 Z M368 192 L362 140 L328 190 Z" fill="#fff"/>
+</svg>
