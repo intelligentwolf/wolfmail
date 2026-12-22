@@ -215,7 +215,7 @@ jobs:
           dmg="$(find "target/${{ matrix.target }}/release/bundle/dmg" -name '*.dmg' | head -n1)"
           test -n "$dmg" || { echo "::error::no .dmg found"; exit 1; }
           mnt="$(mktemp -d)"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          { yes || true; } | hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
           trap 'hdiutil detach "$mnt" -force >/dev/null 2>&1 || true; rm -rf "$mnt"' EXIT
           test -x "$mnt/WolfMail.app/Contents/MacOS/wolfmail"
           codesign --verify --deep --strict "$mnt/WolfMail.app"

@@ -34,11 +34,6 @@ function Assert-Signed([string]$File) {
     Write-Host "signed OK: $File ($cn)"
 }
 
-$binExe = "target/release/wolfmail.exe"
-if (-not (Test-Path -LiteralPath $binExe -PathType Leaf)) {
-    throw "missing built executable: $binExe"
-}
-
 $nsisExe = Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*_x64-setup.exe" | Select-Object -First 1
 if (-not $nsisExe) {
     throw "missing NSIS setup installer in target/release/bundle/nsis"
@@ -49,12 +44,13 @@ if (-not $msiFile) {
     throw "missing MSI installer in target/release/bundle/msi"
 }
 
-Write-Host "Found binary: $($binExe)"
 Write-Host "Found NSIS:   $($nsisExe.FullName)"
 Write-Host "Found MSI:    $($msiFile.FullName)"
 
+# Note: tauri-bundler signs wolfmail.exe before packing MSI/NSIS and restores the
+# unsigned target/release/wolfmail.exe afterward, so verify the installer packages
+# and the installed binary extracted from NSIS (and package that signed binary into the zip).
 if ($RequireSigned) {
-    Assert-Signed $binExe
     Assert-Signed $nsisExe.FullName
     Assert-Signed $msiFile.FullName
 }
@@ -84,6 +80,27 @@ if ($RequireSigned) {
     Assert-Signed $installedUninst
 }
 
+# Portable Windows .zip bundle (uses the signed wolfmail.exe extracted from NSIS).
+$stageRoot = "dist-win"
+$stageDir = Join-Path $stageRoot "wolfmail-$Version-windows-x86_64"
+$zipPath = Join-Path $stageRoot "wolfmail-$Version-windows-x86_64.zip"
+if (Test-Path -LiteralPath $stageRoot) {
+    Remove-Item -Recurse -Force -LiteralPath $stageRoot
+}
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+Copy-Item -LiteralPath $installedExe -Destination (Join-Path $stageDir "wolfmail.exe")
+Copy-Item -LiteralPath "README.md" -Destination (Join-Path $stageDir "README.md")
+Copy-Item -LiteralPath "LICENSE" -Destination (Join-Path $stageDir "LICENSE")
+Copy-Item -LiteralPath "src-tauri/icons/icon.ico" -Destination (Join-Path $stageDir "wolfmail.ico")
+
+Compress-Archive -Path $stageDir -DestinationPath $zipPath -Force
+$zipItem = Get-Item -LiteralPath $zipPath
+if ($zipItem.Length -le 0) {
+    throw "Portable zip bundle is empty: $zipPath"
+}
+Write-Host "Created portable Windows zip: $zipPath ($($zipItem.Length) bytes)"
+
 Write-Host "Smoke testing NSIS silent uninstall from $testDir ..."
 $uproc = Start-Process -FilePath $installedUninst -ArgumentList "/S" -Wait -PassThru
 if ($uproc.ExitCode -ne 0) {
@@ -101,24 +118,3 @@ if (Test-Path -LiteralPath $testDir) {
     Remove-Item -Recurse -Force -LiteralPath $testDir -ErrorAction SilentlyContinue
 }
 Write-Host "NSIS silent install/uninstall smoke test OK"
-
-# Portable Windows .zip bundle
-$stageRoot = "dist-win"
-$stageDir = Join-Path $stageRoot "wolfmail-$Version-windows-x86_64"
-$zipPath = Join-Path $stageRoot "wolfmail-$Version-windows-x86_64.zip"
-if (Test-Path -LiteralPath $stageRoot) {
-    Remove-Item -Recurse -Force -LiteralPath $stageRoot
-}
-New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-
-Copy-Item -LiteralPath $binExe -Destination (Join-Path $stageDir "wolfmail.exe")
-Copy-Item -LiteralPath "README.md" -Destination (Join-Path $stageDir "README.md")
-Copy-Item -LiteralPath "LICENSE" -Destination (Join-Path $stageDir "LICENSE")
-Copy-Item -LiteralPath "src-tauri/icons/icon.ico" -Destination (Join-Path $stageDir "wolfmail.ico")
-
-Compress-Archive -Path $stageDir -DestinationPath $zipPath -Force
-$zipItem = Get-Item -LiteralPath $zipPath
-if ($zipItem.Length -le 0) {
-    throw "Portable zip bundle is empty: $zipPath"
-}
-Write-Host "Created portable Windows zip: $zipPath ($($zipItem.Length) bytes)"
