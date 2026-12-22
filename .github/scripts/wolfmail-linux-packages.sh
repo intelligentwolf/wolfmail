@@ -69,7 +69,7 @@ Section: mail
 Priority: optional
 Homepage: https://intelligentwolf.com/wolfmail
 Installed-Size: ${SIZE_KB}
-Depends: ${DEPENDS}
+Depends: ${DEPENDS}, libayatana-appindicator3-1
 Provides: wolf-mail
 Replaces: wolf-mail (<< 0.1.16~)
 Conflicts: wolf-mail (<< 0.1.16~)
@@ -97,6 +97,7 @@ Summary:        ${DESC_SHORT}
 License:        GPL-3.0-or-later
 URL:            https://intelligentwolf.com/wolfmail
 ExclusiveArch:  x86_64
+Requires:       libayatana-appindicator3.so.1()(64bit)
 Provides:       wolf-mail = %{version}-%{release}
 Obsoletes:      wolf-mail < 0.1.16
 
@@ -147,6 +148,7 @@ arch)
         if [ -n "$owner" ]; then PKGS["${owner##*/}"]=1; else MISSING+=("$so"); fi
     done
     [ "${#MISSING[@]}" -eq 0 ] || { echo "no Arch package provides: ${MISSING[*]}" >&2; exit 1; }
+    PKGS["libayatana-appindicator"]=1
     DEPS="$(printf "'%s' " $(printf '%s\n' "${!PKGS[@]}" | sort))"
     mkdir -p "$WORK/arch"
     cat > "$WORK/arch/PKGBUILD" <<EOF

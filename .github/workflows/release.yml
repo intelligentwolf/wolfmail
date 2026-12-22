@@ -257,7 +257,7 @@ jobs:
           docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" ubuntu:22.04 bash -c "set -euo pipefail
             export DEBIAN_FRONTEND=noninteractive
             apt-get update >/dev/null
-            apt-get install -y dpkg-dev file binutils xz-utils >/dev/null
+            apt-get install -y dpkg-dev file binutils xz-utils libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libsoup-3.0-0 libjavascriptcoregtk-4.1-0 >/dev/null
             /s/wolfmail-linux-packages.sh deb /in/$TB $V /out
             chown -R $U /out"
           echo "::endgroup::"
