@@ -1,0 +1,25 @@
+Acquire-By-Hash: yes
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Tue, 22 Dec 2026 09:45:22 +0000
+Description: WolfMail desktop email client
+Label: WolfMail
+Origin: IntelligentWolf Ltd
+Suite: stable
+MD5Sum:
+ 418dad879817879dbd20f7a6c747d234              215 Release
+ d3282d4a44d04f22a3e74e8f7ad43fb3             1178 main/binary-amd64/Packages
+ b24a5abd467e44435c51718c130f3c66              758 main/binary-amd64/Packages.gz
+SHA1:
+ 46e8b348667e1727d5aad0288417034fd61e330f              215 Release
+ a1075953b0f66df9294fa98804297aae798fe610             1178 main/binary-amd64/Packages
+ 3de3716056f01444d5aca01d5bb6aabc915eac9a              758 main/binary-amd64/Packages.gz
+SHA256:
+ 7220d88f122c149fc356685aaab1f93aa6e83ac5448df67336358c208fa33755              215 Release
+ 533c0c1e58c3eb4756be02f23120d4d2714a7d26cb661c364186889a219f0e06             1178 main/binary-amd64/Packages
+ 43f6b307e0dcf72bef1d6919a38d63c1f47c8faec9572ded0a682f5036373e27              758 main/binary-amd64/Packages.gz
+SHA512:
+ eed62b4df31eee5040ce2f2d774ade7d1b0f4e37461035e48d6303a733463c7b72bd5dcb295a1286d27d946e54fa6a25fb885fbf239530ddce6b79ab19bdbba0              215 Release
+ acf5e8541518699d12e04ded43ab9e0669f5211814ae0fd7c7aae3c209feef9386c4c1bb81d6f3e4769fbdf230a258712317dd5b2fb967e33ef6cd7b0a4746f6             1178 main/binary-amd64/Packages
+ 43c50f2fd30d5a01c7bce9492c33470e2d719f7e6edf0b1f0861d16493bd78498787ff13e6848d71355c8591b4998cbe8db0d6efc5e6f9533b1e2bfc162daf55              758 main/binary-amd64/Packages.gz

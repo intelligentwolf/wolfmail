@@ -1,0 +1,21 @@
+Package: wolfmail
+Architecture: amd64
+Version: 0.1.16
+Priority: optional
+Section: mail
+Maintainer: IntelligentWolf Ltd <paul@wolf.uk.com>
+Installed-Size: 41436
+Provides: wolf-mail
+Depends: libc6 (>= 2.34), libcairo2 (>= 1.10.0), libdbus-1-3 (>= 1.9.14), libgcc-s1 (>= 4.2), libgdk-pixbuf-2.0-0 (>= 2.36.9), libglib2.0-0 (>= 2.65.1), libgtk-3-0 (>= 3.21.5), libjavascriptcoregtk-4.1-0, libsoup-3.0-0 (>= 3.0.3), libwebkit2gtk-4.1-0 (>= 2.41.90), libayatana-appindicator3-1
+Conflicts: wolf-mail (<< 0.1.16~)
+Replaces: wolf-mail (<< 0.1.16~)
+Filename: pool/main/wolfmail_0.1.16_amd64.deb
+Size: 10949984
+MD5sum: 9192440eb453f48975e1a4933f6bc526
+SHA1: 56fc88054dffafd8dbd3726d6f47b9959c12f18d
+SHA256: f71b3a2b0d80ec16a288f8f2d4e5381e0321b807ac09e680a5f3d244556204f6
+SHA512: a18ba3430c4782a3d49bb7cd2b33fc03fff47d4f86aa95bdb3b143cab6319a323d13c9ba98a4a2da700197b19cbaa5e53d25ec26f34e950f527efc4e6e69cc45
+Homepage: https://intelligentwolf.com/wolfmail
+Description: Fast, private desktop email, calendar and contacts client
+ WolfMail puts Gmail, Google Workspace, Outlook, Microsoft 365 and any IMAP/SMTP mailbox in one fast native desktop app, keeping your mail on your own computer.
+

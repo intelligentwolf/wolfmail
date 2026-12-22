@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WolfMail Linux Package Repositories</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 760px; margin: 48px auto; padding: 0 20px; line-height: 1.6; color: #18181b; background: #fafafa; }
+    h1 { margin-bottom: 0.25rem; }
+    pre { background: #18181b; color: #f4f4f5; padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+    a { color: #b91c1c; }
+    ul { padding-left: 1.25rem; }
+    @media (prefers-color-scheme: dark) {
+      body { color: #f4f4f5; background: #111113; }
+      pre { background: #27272a; }
+      a { color: #f87171; }
+    }
+  </style>
+</head>
+<body>
+  <h1>WolfMail Linux Package Repositories</h1>
+  <p>Signed, content-hashed package repositories for <strong>WolfMail v0.1.16</strong> (x86_64), maintained by IntelligentWolf Ltd.</p>
+  <h2>One-line install</h2>
+  <pre><code>sudo bash -c "$(curl -fsSL https://intelligentwolf.github.io/wolfmail/linux/setup.sh)"</code></pre>
+  <h2>Repository verification</h2>
+  <p>GPG signing key fingerprint: <code>D77C96008E151FCFDB86C5EDC79D31C5C2B3E293</code></p>
+  <ul>
+    <li><a href="linux/wolfmail-archive-key.asc">wolfmail-archive-key.asc</a> (armored public key)</li>
+    <li><a href="linux/wolfmail-archive-keyring.gpg">wolfmail-archive-keyring.gpg</a> (binary keyring)</li>
+    <li><a href="linux/SHA256SUMS">SHA256SUMS</a> &amp; <a href="linux/SHA256SUMS.asc">SHA256SUMS.asc</a></li>
+    <li>APT (<code>Acquire-By-Hash</code>): <code>https://intelligentwolf.github.io/wolfmail/linux/apt</code></li>
+    <li>RPM (SHA-256 <code>createrepo_c</code> + <code>rpmsign</code>): <code>https://intelligentwolf.github.io/wolfmail/linux/rpm</code></li>
+    <li>Pacman (<code>SigLevel = Required DatabaseRequired</code>): <code>https://intelligentwolf.github.io/wolfmail/linux/arch/$arch</code></li>
+    <li>AUR makepkg bundle: <a href="linux/aur/PKGBUILD">PKGBUILD</a>, <a href="linux/aur/wolfmail-bin.tar.gz">wolfmail-bin.tar.gz</a>, <a href="linux/aur/wolfmail-bin.tar.gz.sig">.sig</a></li>
+  </ul>
+  <p><a href="https://intelligentwolf.com/wolfmail">Download WolfMail for Windows, macOS &amp; Linux</a> · <a href="https://github.com/intelligentwolf/wolfmail/releases/latest">GitHub Releases</a></p>
+</body>
+</html>
