@@ -35,8 +35,9 @@ modules:
       - set -e
       - mkdir deb-extract
       - ar -x wolfmail.deb --output deb-extract
-      - tar -C deb-extract -xf deb-extract/data.tar.gz
+      - tar -C deb-extract -xf deb-extract/data.tar.*
       - install -Dm755 deb-extract/usr/bin/wolfmail /app/bin/wolfmail
       - DESKTOP=$(ls deb-extract/usr/share/applications/*.desktop | head -1); sed -i 's/^Icon=.*/Icon=uk.co.intelligentwolf.wolfmail/' "$DESKTOP"; install -Dm644 "$DESKTOP" /app/share/applications/uk.co.intelligentwolf.wolfmail.desktop
-      - for s in 32x32 128x128 256x256@2; do f=deb-extract/usr/share/icons/hicolor/$s/apps/wolfmail.png; [ -f "$f" ] && install -Dm644 "$f" /app/share/icons/hicolor/$s/apps/uk.co.intelligentwolf.wolfmail.png; done
+      - for s in 32x32 64x64 128x128 256x256 256x256@2 512x512; do f=deb-extract/usr/share/icons/hicolor/$s/apps/wolfmail.png; [ -f "$f" ] && install -Dm644 "$f" /app/share/icons/hicolor/$s/apps/uk.co.intelligentwolf.wolfmail.png; done
+      - f=deb-extract/usr/share/icons/hicolor/scalable/apps/wolfmail.svg; [ -f "$f" ] && install -Dm644 "$f" /app/share/icons/hicolor/scalable/apps/uk.co.intelligentwolf.wolfmail.svg
       - install -Dm644 uk.co.intelligentwolf.wolfmail.metainfo.xml /app/share/metainfo/uk.co.intelligentwolf.wolfmail.metainfo.xml

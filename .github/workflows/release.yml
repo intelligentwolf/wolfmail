@@ -1,14 +1,16 @@
-# Release: push a tag like v0.2.0 → every platform is built, update bundles are signed with the Tauri updater key,
-# and a GitHub release is published with latest.json for in-app updates.
+# Release: push a tag like v0.1.16 → every platform is built, Windows installers are Authenticode-signed
+# (Azure Artifact Signing, fail-closed), native Linux packages (.deb/.rpm/.pkg.tar.zst) are built and
+# install-tested in clean containers, Flatpak is built from the verified .deb, and every asset is attested
+# (SLSA v1.0) and signed with Sigstore cosign (keyless OIDC).
 #
-# WHERE releases go: this repo's own Releases (it is public, so the in-app updater — tauri.conf.json
-# plugins.updater.endpoints — can read latest.json without a login). Published with the workflow's own GITHUB_TOKEN.
+# Use workflow_dispatch with verify_only_tag after uploading GPG-signed Linux packages from
+# packaging/linux/publish-linux-repos.sh so SHA256SUMS, SLSA provenance, and cosign bundles cover them.
 #
-# Secrets this workflow needs (set by Paul in the repo's Settings → Secrets):
+# Secrets required (Settings → Secrets):
 #   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   from ~/.tauri/wolfmail.key(.password)
-#   WOLFMAIL_GOOGLE_CLIENT_ID / _SECRET, WOLFMAIL_MS_CLIENT_ID      OAuth app ids (optional; sign-in says "not set up" without)
-#   AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
-#   AZURE_TENANT_ID   Windows code signing via Azure Artifact Signing (optional; unsigned without). No Apple signing.
+#   WOLFMAIL_GOOGLE_CLIENT_ID / _SECRET, WOLFMAIL_MS_CLIENT_ID      OAuth app ids
+#   AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE,
+#   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID           Windows Azure Artifact Signing (required)
 #
 # Action SHAs: see build.yml header (same pins).
 name: release
@@ -16,32 +18,61 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      verify_only_tag:
+        description: "Re-attest & cosign-sign an existing GitHub Release tag (e.g. v0.1.16) after uploading GPG-signed Linux packages"
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: write   # create the release and upload the installers
+  contents: write
 
 jobs:
   publish:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.verify_only_tag == '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-22.04
-            args: "--bundles deb,rpm,appimage"
+            args: "--bundles appimage"
+            name: linux-x86_64
           - os: windows-latest
             args: "--bundles msi,nsis"
+            name: windows-x86_64
           - os: macos-latest
             args: "--target aarch64-apple-darwin --bundles dmg,app"
             target: aarch64-apple-darwin
+            name: macos-apple-silicon
           - os: macos-latest
             args: "--target x86_64-apple-darwin --bundles dmg,app"
             target: x86_64-apple-darwin
+            name: macos-intel
     runs-on: ${{ matrix.os }}
     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify release tag matches Cargo.toml, package.json, and tauri.conf.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_REF_NAME}" == v* ]] || { echo "::error::Expected tag starting with 'v', got '${GITHUB_REF_NAME}'"; exit 1; }
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          TAURI_VER="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          echo "tag=$TAG_VER cargo=$CARGO_VER package=$PKG_VER tauri=$TAURI_VER"
+          [[ "$TAG_VER" == "$CARGO_VER" && "$TAG_VER" == "$PKG_VER" && "$TAG_VER" == "$TAURI_VER" ]] \
+            || { echo "::error::Version mismatch between tag and manifests"; exit 1; }
+          echo "version=$TAG_VER" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
@@ -50,27 +81,30 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev rpm
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Rust target
         if: matrix.target != ''
         shell: bash
         run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: release-${{ matrix.name }}
       - run: npm ci
-      # Windows code signing — IntelligentWolf Ltd's Azure Artifact (Trusted) Signing account, the same Microsoft-issued
-      # identity that signs WolfViewer (signer "IntelligentWolf Ltd", issuer "Microsoft ID Verified CS EOC CA 03").
-      # Source: Tauri docs, distribute/sign/windows "Azure Artifact Signing" (artifact-signing-cli + bundle.windows.
-      # signCommand; AZURE_CLIENT_ID/SECRET/TENANT_ID from an App Registration with the signer role). Skipped, and the
-      # installers ship unsigned, until the AZURE_* secrets exist.
-      - name: Windows code signing (Azure Artifact Signing)
-        if: runner.os == 'Windows' && env.AZURE_SIGNING_ENDPOINT != '' && env.AZURE_CLIENT_ID != ''
+      # Windows code signing — fail closed if any AZURE_* signing secret is missing so an unsigned
+      # Windows installer can never be published silently.
+      - name: Windows code signing (Azure Artifact Signing, fail-closed)
+        if: runner.os == 'Windows'
         shell: bash
         env:
-          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
+          set -euo pipefail
+          for v in AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID; do
+            if [ -z "${!v:-}" ]; then
+              echo "::error::Windows release signing secret missing: $v"
+              exit 1
+            fi
+          done
           cargo install artifact-signing-cli --version 0.12.0 --locked
           printf '{"bundle":{"windows":{"signCommand":"artifact-signing-cli -e %s -a %s -c %s -d WolfMail %%1"}}}' \
             "$AZURE_SIGNING_ENDPOINT" "$AZURE_SIGNING_ACCOUNT" "$AZURE_SIGNING_PROFILE" > src-tauri/tauri.sign.conf.json
@@ -95,34 +129,271 @@ jobs:
           uploadUpdaterJson: true
           args: ${{ matrix.args }} ${{ env.SIGN_ARGS }}
 
-  # Checksums, build provenance and keyless signatures for every published file — the same as WolfStack's release
-  # (Source: wolfscale/wolfstack/.github/workflows/release.yml "Compute SHA-256 checksums", "Generate build-provenance
-  # attestation", "Sign binaries with cosign (keyless)"; same action pins and cosign v2.4.1).
-  verify:
+      - name: Stage Linux portable tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${{ env.version }}"
+          STAGE="dist-linux/wolfmail-${V}-linux-x86_64"
+          mkdir -p "$STAGE/icons"
+          install -m755 target/release/wolfmail "$STAGE/wolfmail"
+          cp README.md LICENSE "$STAGE/"
+          cp packaging/flatpak/uk.co.intelligentwolf.wolfmail.metainfo.xml "$STAGE/"
+          cp src-tauri/icons/32x32.png "$STAGE/icons/32x32.png"
+          cp src-tauri/icons/64x64.png "$STAGE/icons/64x64.png"
+          cp src-tauri/icons/128x128.png "$STAGE/icons/128x128.png"
+          cp src-tauri/icons/128x128@2x.png "$STAGE/icons/256x256.png"
+          cp src-tauri/icons/icon.png "$STAGE/icons/512x512.png"
+          cp src-tauri/icons/source.svg "$STAGE/icons/wolfmail.svg"
+          cat > "$STAGE/wolfmail.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Version=1.0
+          Name=WolfMail
+          GenericName=Email Client
+          Comment=Fast, private desktop email, calendar and contacts client by IntelligentWolf Ltd
+          Exec=/usr/bin/wolfmail %u
+          Icon=wolfmail
+          Terminal=false
+          Categories=Office;Email;Network;
+          Keywords=email;mail;imap;calendar;contacts;wolfmail;intelligentwolf;
+          MimeType=x-scheme-handler/mailto;message/rfc822;
+          StartupNotify=true
+          StartupWMClass=wolfmail
+          EOF
+          cat > "$STAGE/install.sh" <<'EOF'
+          #!/bin/sh
+          # Installs WolfMail for the current user (~/.local).
+          set -eu
+          HERE="$(cd "$(dirname "$0")" && pwd)"
+          install -Dm755 "$HERE/wolfmail" "$HOME/.local/bin/wolfmail"
+          install -Dm644 "$HERE/icons/32x32.png" "$HOME/.local/share/icons/hicolor/32x32/apps/wolfmail.png"
+          install -Dm644 "$HERE/icons/64x64.png" "$HOME/.local/share/icons/hicolor/64x64/apps/wolfmail.png"
+          install -Dm644 "$HERE/icons/128x128.png" "$HOME/.local/share/icons/hicolor/128x128/apps/wolfmail.png"
+          install -Dm644 "$HERE/icons/256x256.png" "$HOME/.local/share/icons/hicolor/256x256/apps/wolfmail.png"
+          install -Dm644 "$HERE/icons/512x512.png" "$HOME/.local/share/icons/hicolor/512x512/apps/wolfmail.png"
+          install -Dm644 "$HERE/icons/wolfmail.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/wolfmail.svg"
+          sed "s|Exec=/usr/bin/wolfmail|Exec=$HOME/.local/bin/wolfmail|" "$HERE/wolfmail.desktop" \
+            | install -Dm644 /dev/stdin "$HOME/.local/share/applications/wolfmail.desktop"
+          if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$HOME/.local/share/applications" || true; fi
+          if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -q -t -f "$HOME/.local/share/icons/hicolor" || true; fi
+          echo "WolfMail installed to $HOME/.local/bin/wolfmail"
+          EOF
+          chmod 755 "$STAGE/install.sh"
+          tar -C dist-linux -czf "dist-linux/wolfmail-${V}-linux-x86_64.tar.gz" "wolfmail-${V}-linux-x86_64"
+          ls -la dist-linux
+
+      - name: Upload Linux portable tarball artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wolfmail-linux-tarball
+          path: dist-linux/*.tar.gz
+          if-no-files-found: error
+
+      - name: Upload Linux portable tarball to GitHub Release
+        if: runner.os == 'Linux'
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" "dist-linux/wolfmail-${{ env.version }}-linux-x86_64.tar.gz" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Verify Windows Authenticode signatures, smoke-test NSIS setup & build portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .github/scripts/wolfmail-verify-windows.ps1 -Version "${{ env.version }}" -RequireSigned
+
+      - name: Upload Windows portable zip to GitHub Release
+        if: runner.os == 'Windows'
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" "dist-win/wolfmail-${{ env.version }}-windows-x86_64.zip" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Verify macOS .dmg and app bundle signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="$(find "target/${{ matrix.target }}/release/bundle/dmg" -name '*.dmg' | head -n1)"
+          test -n "$dmg" || { echo "::error::no .dmg found"; exit 1; }
+          mnt="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          trap 'hdiutil detach "$mnt" -force >/dev/null 2>&1 || true; rm -rf "$mnt"' EXIT
+          test -x "$mnt/WolfMail.app/Contents/MacOS/wolfmail"
+          codesign --verify --deep --strict "$mnt/WolfMail.app"
+          echo "macOS bundle verified: $dmg"
+
+  # Build and container-install-test native Linux packages (.deb, .rpm, .pkg.tar.zst) from the Linux tarball,
+  # then upload them to the GitHub Release.
+  linux-packages:
     needs: publish
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write       # upload SHA256SUMS + bundles, edit the notes
-      id-token: write       # cosign keyless OIDC + attest provenance
-      attestations: write   # actions/attest-build-provenance
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: |
+            Cargo.toml
+            .github/scripts
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wolfmail-linux-tarball
+          path: in
+      - name: Build and install-test .deb, .rpm, and Arch packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          TB="wolfmail-${V}-linux-x86_64.tar.gz"
+          test -s "in/$TB" || { echo "::error::missing in/$TB"; ls -la in; exit 1; }
+          IN="$PWD/in"
+          S="$PWD/.github/scripts"
+          OUT="$PWD/packages"
+          mkdir -p "$OUT"
+          U="$(id -u):$(id -g)"
+
+          echo "::group::Build .deb (ubuntu:22.04)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" ubuntu:22.04 bash -c "set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update >/dev/null
+            apt-get install -y dpkg-dev file binutils xz-utils >/dev/null
+            /s/wolfmail-linux-packages.sh deb /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::Build .rpm (fedora:latest)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" fedora:latest bash -c "set -euo pipefail
+            dnf -y -q install rpm-build file binutils findutils xz tar >/dev/null
+            /s/wolfmail-linux-packages.sh rpm /in/$TB $V /out
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          echo "::group::Build Arch .pkg.tar.zst (archlinux:latest)"
+          docker run --rm -v "$IN:/in:ro" -v "$OUT:/out" -v "$S:/s:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Syu --noconfirm --needed base-devel file binutils >/dev/null
+            pacman -Fy >/dev/null
+            useradd -m b && mkdir -p /tmp/o && chown b /tmp/o
+            su b -c '/s/wolfmail-linux-packages.sh arch /in/$TB $V /tmp/o'
+            cp /tmp/o/*.pkg.tar.zst /out/
+            chown -R $U /out"
+          echo "::endgroup::"
+
+          DEB="wolfmail_${V}_amd64.deb"
+          RPM="wolfmail-${V}-1.x86_64.rpm"
+          ARCH="wolfmail-${V}-1-x86_64.pkg.tar.zst"
+          for f in "$DEB" "$RPM" "$ARCH"; do
+            [ -s "$OUT/$f" ] || { echo "::error::missing $f"; ls -la "$OUT"; exit 1; }
+          done
+
+          VERIFY_CMD='set -euo pipefail
+            test -x /usr/bin/wolfmail
+            ldd /usr/bin/wolfmail > /tmp/ldd.txt
+            if grep "not found" /tmp/ldd.txt; then echo "::error::missing shared libraries"; exit 1; fi'
+
+          echo "::group::Install test .deb (ubuntu:22.04)"
+          docker run --rm -v "$OUT:/out:ro" ubuntu:22.04 bash -c "set -euo pipefail; export DEBIAN_FRONTEND=noninteractive
+            apt-get update >/dev/null && apt-get install -y /out/$DEB >/dev/null
+            $VERIFY_CMD
+            echo deb OK"
+          echo "::endgroup::"
+
+          echo "::group::Install test .rpm (fedora:latest)"
+          docker run --rm -v "$OUT:/out:ro" fedora:latest bash -c "set -euo pipefail
+            dnf -y -q install /out/$RPM >/dev/null
+            $VERIFY_CMD
+            echo rpm OK"
+          echo "::endgroup::"
+
+          echo "::group::Install test Arch pkg (archlinux:latest)"
+          docker run --rm -v "$OUT:/out:ro" archlinux:latest bash -c "set -euo pipefail
+            pacman -Sy --noconfirm >/dev/null && pacman -U --noconfirm /out/$ARCH >/dev/null
+            $VERIFY_CMD
+            echo arch OK"
+          echo "::endgroup::"
+
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: wolfmail-linux-packages
+          path: packages/*
+          if-no-files-found: error
+      - name: Upload Linux packages to GitHub Release
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  flatpak:
+    needs: linux-packages
+    if: ${{ !cancelled() && needs.linux-packages.result == 'success' }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wolfmail-linux-packages
+          path: linux-packages
+      - name: Pick the .deb and read version
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          deb="linux-packages/wolfmail_${V}_amd64.deb"
+          test -s "$deb" || { echo "::error::missing $deb"; ls -la linux-packages; exit 1; }
+          cp "$deb" packaging/flatpak/wolfmail.deb
+          echo "version=$V" >> "$GITHUB_ENV"
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build Flatpak bundle
+        run: |
+          cd packaging/flatpak
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build-dir uk.co.intelligentwolf.wolfmail.yml
+          flatpak build-bundle repo "WolfMail_${{ env.version }}_amd64.flatpak" uk.co.intelligentwolf.wolfmail
+      - name: Upload Flatpak bundle to GitHub Release
+        run: gh release upload "$GITHUB_REF_NAME" "packaging/flatpak/WolfMail_${{ env.version }}_amd64.flatpak" --repo "$GITHUB_REPOSITORY" --clobber
+
+  # Checksums, SLSA build provenance and keyless cosign signatures for every published file.
+  verify:
+    needs: [publish, linux-packages, flatpak]
+    if: ${{ !cancelled() && (needs.flatpak.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.verify_only_tag != '')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Resolve target release tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ inputs.verify_only_tag }}" ]]; then
+            TAG="${{ inputs.verify_only_tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          [[ "$TAG" == v* ]] || { echo "::error::Expected release tag starting with 'v', got '$TAG'"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Signing & attesting release tag: $TAG"
+
       - name: Download the release's files
         run: |
-          mkdir dist
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist
+          mkdir -p dist
+          gh release download "${{ steps.meta.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --dir dist --clobber
+          rm -f dist/SHA256SUMS dist/SHA256SUMS.txt dist/*.cosign.bundle
           ls -la dist
 
       - name: Compute SHA-256 checksums
         run: |
-          cd dist
-          sha256sum -- * > SHA256SUMS
+          (cd dist && LC_ALL=C sha256sum -- *) > SHA256SUMS
+          cp SHA256SUMS SHA256SUMS.txt
           cat SHA256SUMS
 
       - name: Generate build-provenance attestation
-        # Before signing, so the subjects are only the published files (not the .cosign.bundle files).
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: dist/*
@@ -133,22 +404,34 @@ jobs:
           cosign-release: 'v2.4.1'
 
       - name: Sign every file with cosign (keyless)
-        # No private key: the signing identity is this workflow, anchored to Sigstore's Fulcio CA and Rekor log.
         run: |
+          cp SHA256SUMS SHA256SUMS.txt dist/
           cd dist
           for f in *; do
-            [ "$f" = "SHA256SUMS" ] && continue
+            [[ "$f" == *.cosign.bundle ]] && continue
             cosign sign-blob --yes --bundle "${f}.cosign.bundle" "$f"
           done
-          cosign sign-blob --yes --bundle SHA256SUMS.cosign.bundle SHA256SUMS
+          ls -la *.cosign.bundle
 
       - name: Upload checksums and signatures
-        run: gh release upload "$TAG" dist/SHA256SUMS dist/*.cosign.bundle --repo "$GITHUB_REPOSITORY" --clobber
-
-      - name: Add verification steps to the release notes
         run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
-          cat >> notes.md <<'NOTES'
+          gh release upload "${{ steps.meta.outputs.tag }}" \
+            dist/SHA256SUMS \
+            dist/SHA256SUMS.txt \
+            dist/*.cosign.bundle \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Add verification steps to the release notes (idempotent)
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release_meta.json
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess, time
+          meta = json.loads(pathlib.Path("release_meta.json").read_text(encoding="utf-8"))
+          rel_id = meta["id"]
+          text = (meta.get("body") or "").rstrip()
+          text = re.sub(r"\n*---\n+## Verifying this release[\s\S]*$", "", text).rstrip()
+          verify_block = """
 
           ---
 
@@ -156,13 +439,16 @@ jobs:
 
           Every file is signed with [cosign](https://docs.sigstore.dev/) keyless OIDC (the signing identity is this
           repository's release workflow, anchored to the Sigstore Fulcio CA and the Rekor transparency log) and has a
-          [SLSA build provenance](https://slsa.dev/spec/v1.0/provenance) attestation.
+          [SLSA build provenance](https://slsa.dev/spec/v1.0/provenance) attestation. Windows installers and binaries
+          are Authenticode-signed by **IntelligentWolf Ltd** via Azure Artifact Signing. Signed, content-hashed Linux
+          repositories at [intelligentwolf.github.io/wolfmail/linux](https://intelligentwolf.github.io/wolfmail/linux/)
+          are GPG-signed (`D77C96008E151FCFDB86C5EDC79D31C5C2B3E293`).
 
           **Verify the SHA-256 checksum** (in the folder you downloaded to):
           ```
           sha256sum -c SHA256SUMS --ignore-missing
           ```
-          On Windows (PowerShell): `Get-FileHash .\<file> -Algorithm SHA256` and compare with `SHA256SUMS`.
+          On Windows (PowerShell): `Get-FileHash .\\<file> -Algorithm SHA256` and compare with `SHA256SUMS`.
           On macOS: `shasum -a 256 -c SHA256SUMS --ignore-missing`.
 
           **Verify the build provenance:**
@@ -172,11 +458,22 @@ jobs:
 
           **Verify the cosign signature:**
           ```
-          cosign verify-blob \
-            --bundle <file>.cosign.bundle \
-            --certificate-identity-regexp 'https://github.com/intelligentwolf/wolfmail/\.github/workflows/release\.yml@.*' \
-            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
+          cosign verify-blob \\
+            --bundle <file>.cosign.bundle \\
+            --certificate-identity-regexp 'https://github.com/intelligentwolf/wolfmail/\\.github/workflows/release\\.yml@.*' \\
+            --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \\
             <file>
-          ```
-          NOTES
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          ```"""
+          payload = json.dumps({"body": text + verify_block + "\n"})
+          repo = subprocess.check_output(["bash", "-c", 'printf "%s" "$GITHUB_REPOSITORY"'], text=True)
+          for attempt in (1, 2, 3):
+              proc = subprocess.run(
+                  ["gh", "api", "-X", "PATCH", f"repos/{repo}/releases/{rel_id}", "--input", "-"],
+                  input=payload,
+                  text=True,
+              )
+              if proc.returncode == 0:
+                  raise SystemExit(0)
+              time.sleep(5)
+          raise SystemExit(1)
+          PY

@@ -63,6 +63,17 @@ content goes to IntelligentWolf only when you choose to send it. Details: [docs/
 
 Installers for Windows, macOS and Linux are on the [Releases](../../releases) page. WolfMail updates itself.
 
+- **Windows (x64):** NSIS Setup installer (`WolfMail_<ver>_x64-setup.exe`), `.msi`, and portable `.zip` — Authenticode-signed by **IntelligentWolf Ltd**.
+- **macOS:** Apple Silicon (`aarch64`) and Intel (`x64`) `.dmg` disk images.
+- **Linux (x86_64) signed, content-hashed package repositories** (`apt` with `Acquire-By-Hash`, `dnf`, `zypper`, `pacman`, and an AUR `makepkg` bundle):
+
+  ```sh
+  sudo bash -c "$(curl -fsSL https://intelligentwolf.github.io/wolfmail/linux/setup.sh)"
+  ```
+
+  GPG repository signing key fingerprint: `D77C96008E151FCFDB86C5EDC79D31C5C2B3E293`.
+  Standalone `.deb`, `.rpm`, `.pkg.tar.zst`, `.flatpak`, `.AppImage`, and portable `.tar.gz` downloads are also attached to every release.
+
 ### Verify your download
 
 Every release publishes a `SHA256SUMS` file, a [Sigstore cosign](https://docs.sigstore.dev/) signature for each file

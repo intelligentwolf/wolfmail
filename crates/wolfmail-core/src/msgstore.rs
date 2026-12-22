@@ -507,20 +507,24 @@ pub fn assemble_full(conn: &Connection, id: i64, raw: &[u8], allow_remote: bool)
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )?;
     let parsed = mime::parse_body(raw, allow_remote);
+    let hdr = mime::parse_headers(raw);
+    let bcc_vec: Vec<Address> = serde_json::from_str(&bcc).unwrap_or_default();
+    let reply_to_vec: Vec<Address> = serde_json::from_str(&reply_to).unwrap_or_default();
+    let refs_vec: Vec<String> = serde_json::from_str(&refs).unwrap_or_default();
     Ok(MessageFull {
         summary: MessageSummary { snippet: if summary.snippet.is_empty() { parsed.snippet.clone() } else { summary.snippet.clone() }, ..summary },
-        bcc: serde_json::from_str(&bcc).unwrap_or_default(),
-        reply_to: serde_json::from_str(&reply_to).unwrap_or_default(),
-        in_reply_to: irt,
-        references: serde_json::from_str(&refs).unwrap_or_default(),
+        bcc: if bcc_vec.is_empty() { hdr.bcc } else { bcc_vec },
+        reply_to: if reply_to_vec.is_empty() { hdr.reply_to } else { reply_to_vec },
+        in_reply_to: irt.or(hdr.in_reply_to),
+        references: if refs_vec.is_empty() { hdr.references } else { refs_vec },
         html: parsed.html,
         text: parsed.text,
         plain_text: parsed.plain_text,
         remote_content_blocked: parsed.remote_content_blocked,
         trackers_removed: parsed.trackers_removed,
         attachments: parsed.attachments.into_iter().filter(|a| !a.inline).collect(),
-        list_unsubscribe: lu.and_then(|s| serde_json::from_str(&s).ok()),
-        auth_results: auth.and_then(|s| serde_json::from_str(&s).ok()),
+        list_unsubscribe: lu.and_then(|s| serde_json::from_str(&s).ok()).or(hdr.list_unsubscribe),
+        auth_results: auth.and_then(|s| serde_json::from_str(&s).ok()).or(hdr.auth_results),
         invite: None,
         safety: crate::safety::assess(conn, id, raw).map_err(|e| tracing::warn!("safety checks {id}: {}", e.message)).ok(),
     })

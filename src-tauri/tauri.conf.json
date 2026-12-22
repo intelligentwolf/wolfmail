@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "WolfMail",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "identifier": "uk.co.intelligentwolf.wolfmail",
   "build": {
     "devUrl": "http://localhost:1420",
@@ -31,8 +31,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "IntelligentWolf Ltd",
+    "homepage": "https://intelligentwolf.com/wolfmail",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
     "category": "Productivity",
     "shortDescription": "Email that works \u2014 and knows your customers.",
+    "longDescription": "WolfMail is a fast, private desktop email, calendar and contacts client for Gmail, Outlook / Microsoft 365 and any IMAP mailbox, by IntelligentWolf Ltd.",
     "copyright": "\u00a9 2026 IntelligentWolf Ltd",
     "icon": [
       "icons/32x32.png",
@@ -42,6 +47,15 @@
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "startMenuFolder": "WolfMail"
+      }
+    },
     "macOS": {
       "signingIdentity": "-"
     }
